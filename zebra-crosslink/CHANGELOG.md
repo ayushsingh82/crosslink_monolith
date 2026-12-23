@@ -171,6 +171,9 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
+- The `zcash.net.peers` metric now counts the live STP peers, matching `getpeerinfo`, instead of
+  reading 0 from the unused legacy peer set
+  ([#529](https://github.com/ShieldedLabs/crosslink_monolith/issues/529)).
 - Require Tenderlink recovery after a vote-signing callback error, preserving its durable
   signing choice.
 - Refresh prospective-finalizer connection protection when BFT advances across a slashfork

@@ -27,6 +27,7 @@ use rand::{seq::SliceRandom, Rng};
 use static_assertions::const_assert;
 
 use zebra_chain::block::{self, Block, Hash, Height};
+use zebra_chain::parameters::NetworkKind;
 use zebra_chain::serialization::ZcashSerialize;
 
 use tenderlink::stp::*;
@@ -2255,6 +2256,11 @@ pub fn sync(
     // The mempool, for relaying transactions over our own connections; `None` relays none.
     tx_relay: Option<tx_relay::TxRelayLaunch>,
 ) {
+    let network_label = match read_state.network().kind() {
+        NetworkKind::Mainnet => "mainnet",
+        NetworkKind::Testnet => "testnet",
+        NetworkKind::Regtest => "regtest",
+    };
     // Transaction relay over our own connections: the mempool bridge, relay's bookkeeping,
     // the connections it knows of, what it wants done, and whether it is active this tick.
     let tx_bridge = tx_relay.map(|launch| tx_relay_bridge::spawn(&rt, launch));
@@ -3626,6 +3632,9 @@ pub fn sync(
                 .map(|(address, _)| std::net::SocketAddr::new(address.ip.into(), address.port))
                 .collect(),
         );
+        // Set here, not by the legacy peer set, so the metric counts the peers the RPCs report.
+        metrics::gauge!("zcash.net.peers", "network" => network_label)
+            .set(current_connections.len() as f64);
         initiate_connections = Vec::new();
         packets_to_send = Vec::new();
 
