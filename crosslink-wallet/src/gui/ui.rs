@@ -2278,15 +2278,24 @@ pub fn ui_left_pane(ui: &mut Context,
                             TextDecl { font: Mono, h: ui.scale(TEXT_BODY), colour: WHITE, align: AlignX::Left, ..TextDecl },
                         );
 
-                        let can_jump = jump_text.trim().len() > 0;
-                        if button_ex(ui, id("Jump To Selected Height"), "Jump", can_jump) || (ui.input().key_pressed(KEY_ENTER) && ui.nav_id == jump_input_id.id) {
-                            if let Ok(h) = jump_text.trim().parse::<u64>() {
+                        let tip = if data.jump_target_pos { viz.bft_tip_height } else { viz.bc_tip_height };
+                        let height = parse_jump_height(&jump_text, tip);
+                        if button_ex(ui, id("Jump To Selected Height"), "Jump", height.is_ok()) || (ui.input().key_pressed(KEY_ENTER) && ui.nav_id == jump_input_id.id) {
+                            if let Ok(h) = height {
                                 if data.jump_target_pos {
                                     viz.request_pos_height(h);
                                 } else {
                                     viz.goto_pow_height(h);
                                 }
                                 ui.modal = Modal::None;
+                            }
+                        }
+                        // The reason's room is kept when there is none, so typing moves nothing.
+                        let h = ui.scale(TEXT_BODY);
+                        if let _ = elem().decl(Decl { width: grow!(), height: fit!(h), align: Top, ..Decl }) {
+                            match &height {
+                                Err(reason) if !jump_text.trim().is_empty() => ui.text(frame_strf!(data, "{}", reason), TextDecl { h, colour: (0xff, 0xaf, 0x0e, 0xff), align: AlignX::Center, ..TextDecl }),
+                                _ => {}
                             }
                         }
                     }
@@ -6432,6 +6441,39 @@ mod finalizer_filter_tests {
         let mut textboxes: HashMap<u32, TextboxState> = HashMap::new();
         seed_seconds_textbox(&mut textboxes, id, 0);
         assert!(textboxes[&id].text_buf.is_empty());
+    }
+}
+
+/// The height typed into the Jump dialog, or why it cannot be jumped to. A `tip` of 0 is a tip
+/// not yet known, so no height is above it.
+fn parse_jump_height(text: &str, tip: u64) -> Result<u64, String> {
+    let text = text.trim();
+    let height: u64 = text
+        .parse()
+        .map_err(|_| format!("\"{text}\" is not a height. Digits only, e.g. 1000"))?;
+    if tip != 0 && height > tip {
+        return Err(format!("{height} is above the tip ({tip})"));
+    }
+    Ok(height)
+}
+
+#[cfg(test)]
+mod jump_height_tests {
+    use super::*;
+
+    #[test]
+    fn takes_a_height_up_to_the_tip() {
+        assert_eq!(parse_jump_height(" 42 ", 100), Ok(42));
+        assert_eq!(parse_jump_height("100", 100), Ok(100));
+        assert_eq!(parse_jump_height("9000", 0), Ok(9000));
+    }
+
+    #[test]
+    fn says_why_a_height_is_refused() {
+        for text in ["", "1,000", "12a", "-1", "99999999999999999999"] {
+            assert!(parse_jump_height(text, 100).unwrap_err().contains("is not a height"), "{text:?}");
+        }
+        assert_eq!(parse_jump_height("101", 100), Err("101 is above the tip (100)".to_string()));
     }
 }
 
