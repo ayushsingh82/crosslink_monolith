@@ -4746,10 +4746,9 @@ fn diagram_scene_3(bonded: bool, fork_flags: u32) -> (TF, Vec<Arc<Block>>, Vec<A
     (tf, pow, fork)
 }
 
-/// Writes the three diagram scenes to `crosslink-test-data/`. Boots nothing: the files are
-/// built from `BlockGen` alone, so this runs alongside anything else.
-#[test]
-fn crosslink_write_finality_diagram_scenes() {
+/// The three diagram scenes, each with its file name in `crosslink-test-data/`. Boots nothing:
+/// they are built from `BlockGen` alone.
+fn diagram_scenes() -> [(TF, &'static str); 3] {
     let (tf1, pow1) = diagram_scene_1(false);
     let (tf2, pow2, fork2) = diagram_scene_2(false);
     let (tf3, pow3, fork3) = diagram_scene_3(false, 0);
@@ -4763,11 +4762,34 @@ fn crosslink_write_finality_diagram_scenes() {
     assert_eq!(pow3.len() + fork3.len(), 16);
     assert_eq!(fork2.len(), 3);
 
-    for (tf, name) in [
+    [
         (tf1, "finality_diagram_1_candidate.zeccltf"),
         (tf2, "finality_diagram_2_benign_reorg.zeccltf"),
         (tf3, "finality_diagram_3_conflicting_fork.zeccltf"),
-    ] {
+    ]
+}
+
+/// The GUI scene tests read the checked-in files, so they must be what the builders produce.
+#[test]
+fn crosslink_finality_diagram_scenes_are_current() {
+    for (tf, name) in diagram_scenes() {
+        let path = diagram_scene_path(name);
+        let checked_in = std::fs::read(&path)
+            .unwrap_or_else(|err| panic!("could not read {}: {err}", path.display()));
+        assert!(
+            checked_in == tf.write_to_bytes(),
+            "{name} is out of date; rewrite it with `cargo nextest run -p zebrad --test crosslink \
+             crosslink_write_finality_diagram_scenes --run-ignored only`"
+        );
+    }
+}
+
+/// Rewrites the three diagram scenes in `crosslink-test-data/`. A tool rather than a test, so it
+/// runs only when named, and an ordinary test run changes no tracked file.
+#[ignore]
+#[test]
+fn crosslink_write_finality_diagram_scenes() {
+    for (tf, name) in diagram_scenes() {
         let path = diagram_scene_path(name);
         assert!(tf.write_to_file(&path), "could not write {}", path.display());
     }
