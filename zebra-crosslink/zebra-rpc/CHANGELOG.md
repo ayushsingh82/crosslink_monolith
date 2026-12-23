@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- RPC errors rewritten from `InvalidParams` to the legacy `-1` code now keep their `data`, so
+  callers see why the parameters were rejected
+  ([#533](https://github.com/ShieldedLabs/crosslink_monolith/issues/533)).
 - `getblocksubsidy` now returns NU6-era funding stream metadata (recipient names and
   specification URLs) for NU6.1 and later upgrades. Amounts and addresses were never
   affected ([#11172](https://github.com/ZcashFoundation/zebra/pull/11172)).

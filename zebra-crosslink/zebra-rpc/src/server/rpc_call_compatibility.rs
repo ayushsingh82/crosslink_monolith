@@ -21,6 +21,8 @@ use jsonrpsee_types::ErrorObject;
 /// But these codes are different from `zcashd`, and some RPC clients rely on the exact code.
 /// Specifically, the [`jsonrpsee_types::error::INVALID_PARAMS_CODE`] is different:
 /// <https://docs.rs/jsonrpsee-types/latest/jsonrpsee_types/error/constant.INVALID_PARAMS_CODE.html>
+///
+/// Only the code changes: the error's message and `data` are passed through to the caller.
 #[derive(Clone)]
 pub struct FixRpcResponseMiddleware<S> {
     service: S,
@@ -67,18 +69,76 @@ where
 
                     return MethodResponse::error(
                         id,
-                        ErrorObject::borrowed(
+                        ErrorObject::owned(
                             new_error_code,
                             json.get("error")
                                 .and_then(|v| v.get("message"))
                                 .and_then(|m| m.as_str())
                                 .unwrap_or("Invalid params"),
-                            None,
+                            json.get("error").and_then(|v| v.get("data")),
                         ),
                     );
                 }
             }
             response
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A service that fails every call with `InvalidParams` carrying `data`.
+    #[derive(Clone)]
+    struct InvalidParams {
+        data: Option<&'static str>,
+    }
+
+    impl<'a> RpcServiceT<'a> for InvalidParams {
+        type Future = futures::future::Ready<MethodResponse>;
+
+        fn call(&self, request: jsonrpsee::types::Request<'a>) -> Self::Future {
+            futures::future::ready(MethodResponse::error(
+                request.id,
+                ErrorObject::owned(
+                    jsonrpsee_types::ErrorCode::InvalidParams.code(),
+                    "Invalid params",
+                    self.data,
+                ),
+            ))
+        }
+    }
+
+    async fn error_returned_for(data: Option<&'static str>) -> serde_json::Value {
+        let request =
+            serde_json::from_str(r#"{"jsonrpc":"2.0","id":1,"method":"test","params":[]}"#)
+                .expect("request is valid json-rpc");
+        let response = FixRpcResponseMiddleware::new(InvalidParams { data })
+            .call(request)
+            .await;
+        let json: serde_json::Value =
+            serde_json::from_str(response.into_parts().0.as_str()).expect("response is valid json");
+
+        json["error"].clone()
+    }
+
+    #[tokio::test]
+    async fn rewriting_invalid_params_keeps_the_error_data() {
+        let error = error_returned_for(Some("invalid finalizer address")).await;
+
+        assert_eq!(
+            error["code"],
+            i32::from(crate::server::error::LegacyCode::Misc)
+        );
+        assert_eq!(error["message"], "Invalid params");
+        assert_eq!(error["data"], "invalid finalizer address");
+    }
+
+    #[tokio::test]
+    async fn rewriting_invalid_params_without_data_adds_none() {
+        let error = error_returned_for(None).await;
+
+        assert_eq!(error.get("data"), None);
     }
 }
